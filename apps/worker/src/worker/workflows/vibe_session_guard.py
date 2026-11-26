@@ -76,32 +76,56 @@ class CriticOutput(pydantic.BaseModel):
     verdict: Literal["APPROVED", "NEEDS_IMPROVEMENT", "REJECTED"]
 
 
+def _is_rate_limited(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "429" in text or "rate_limit" in text or "rate limit" in text
+
+
+async def _backoff(attempt: int) -> None:
+    await asyncio.sleep(min(30.0, 5.0 * (2**attempt)))
+
+
 async def _ask_json(client: Any, model: str, system: str, user: str, schema: type[pydantic.BaseModel]) -> Any:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    try:
-        resp = await client.chat.parse_async(model=model, messages=messages, response_format=schema)
-        parsed = resp.choices[0].message.parsed
-        if parsed is not None:
-            return parsed
-        raise ValueError("empty parsed output")
-    except Exception:
-        resp = await client.chat.complete_async(
-            model=model,
-            messages=messages
-            + [
-                {
-                    "role": "user",
-                    "content": "Ta réponse précédente n'était pas un JSON valide pour le schéma demandé. "
-                    "Réponds UNIQUEMENT avec l'objet JSON strict, sans aucun texte autour.",
-                }
-            ],
-            temperature=0.0,
-        )
-        content = resp.choices[0].message.content or ""
-        match = re.search(r"\{.*\}", content, re.S)
-        if not match:
-            raise ValueError(f"no JSON object in model output: {content[:200]}")
-        return schema.model_validate(json.loads(match.group(0)))
+    last_error: Exception | None = None
+    for attempt in range(6):
+        try:
+            resp = await client.chat.parse_async(model=model, messages=messages, response_format=schema)
+            parsed = resp.choices[0].message.parsed
+            if parsed is not None:
+                return parsed
+            raise ValueError("empty parsed output")
+        except Exception as exc:
+            last_error = exc
+            if _is_rate_limited(exc) and attempt < 5:
+                await _backoff(attempt)
+                continue
+            break
+    for attempt in range(6):
+        try:
+            resp = await client.chat.complete_async(
+                model=model,
+                messages=messages
+                + [
+                    {
+                        "role": "user",
+                        "content": "Ta réponse précédente n'était pas un JSON valide pour le schéma demandé. "
+                        "Réponds UNIQUEMENT avec l'objet JSON strict, sans aucun texte autour.",
+                    }
+                ],
+                temperature=0.0,
+            )
+            content = resp.choices[0].message.content or ""
+            match = re.search(r"\{.*\}", content, re.S)
+            if not match:
+                raise ValueError(f"no JSON object in model output: {content[:200]}")
+            return schema.model_validate(json.loads(match.group(0)))
+        except Exception as exc:
+            if _is_rate_limited(exc) and attempt < 5:
+                await _backoff(attempt)
+                continue
+            raise
+    raise last_error or ValueError("LLM call failed")
 
 
 FRAMING_SYSTEM = (
