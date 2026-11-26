@@ -45,6 +45,27 @@ curl -X POST https://api.mistral.ai/v1/workflows/repo-catchup-digest/execute \
   -d '{"input": {"repo": "owner/name", "since": "2026-09-01"}, "wait_for_result": true}'
 ```
 
+## vibe-session-guard
+
+Dual-agent workflow (Builder + adversarial Critic) that frames a vibe-coding session:
+
+- input: `{ "task": ..., "context": ..., "definition_of_done": ..., "max_iterations": 5 }`
+- step 0: framing (5 lines max, hypotheses, questions) validated by the Critic; blocking
+  questions pause the workflow and are asked to the human (`wait_for_input`)
+- step 0.5: plan without any code, validated by the Critic (max 2 attempts)
+- loop (max `max_iterations`): Builder produces strict JSON (code, tests, choices,
+  alternatives, risks, feedback answers) -> automated checks in the worker container
+  (pytest, ruff, mypy, secrets scan) -> adversarial Critic (3 notes /10, blocking
+  controls, verdict APPROVED / NEEDS_IMPROVEMENT / REJECTED)
+- early stop back to the human on stagnation (avg note not improving by >= 0.1 for 2
+  consecutive iterations, or repeated regression)
+- output: final status, per-iteration history, best version. Merging code stays a human
+  decision.
+
+`builder_model` defaults to `mistral-large-latest`, `critic_model` to a different model
+(`mistral-medium-latest`); both are input-overridable. `human_wait_minutes` (0 =
+unlimited) bounds the human pauses.
+
 ## Local dev
 
 ```

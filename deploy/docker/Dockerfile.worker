@@ -4,6 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/src
 WORKDIR /app
-RUN pip install --no-cache-dir "mistralai>=3.6.0" "mistralai-workflows[mistralai]>=3.20.0" "pydantic>=2.0"
+RUN pip install --no-cache-dir "mistralai>=3.6.0" "mistralai-workflows[mistralai]>=3.20.0" "pydantic>=2.0" \
+    && pip install --no-cache-dir "ruff" "mypy" "pytest"
 COPY apps/worker/src /app/src
 CMD ["python", "-m", "worker.entrypoints.worker"]
