@@ -66,6 +66,15 @@ Dual-agent workflow (Builder + adversarial Critic) that frames a vibe-coding ses
 (`mistral-medium-latest`); both are input-overridable. `human_wait_minutes` (0 =
 unlimited) bounds the human pauses.
 
+## vibe-dual-agent skill (pour l'embarquer dans un projet Code local)
+
+`skills/vibe-dual-agent/` est un package skill prêt à l'emploi : copie-le dans
+`<ton-projet>/.agents/skills/vibe-dual-agent/` (ou `npx openskills install
+fabioiazzetta-creator/repo-catchup-worker`), puis `/vibe-dual-agent` dans Code.
+Par défaut il appelle le workflow déployé `vibe-session-guard` sur Mistral Cloud
+(déploiement `fabioiazzetta-repo-catchup`) ; le protocole complet en mode local est
+dans `skills/vibe-dual-agent/references/dual-agent-protocol.md`.
+
 ## Local dev
 
 ```
