@@ -49,10 +49,18 @@ Résultat attendu dans `result.result` :
 - `iterations` : historique par itération (notes /10, verdict, problèmes, contrôles
   bloquants, diff, résultats des vérifications pytest/ruff/mypy/secrets)
 - `version_finale` : code, tests, choix, alternatives, risques, reponses_feedback
+- `design_finale` : structure visuelle proposée par le Designer (si applicable)
 - `risques_restants`
 
+### Intégrer dans le projet tout de suite
+Si `statut_final == "APPROVED"` : écrire chaque fichier de `version_finale.code` et
+`version_finale.tests` à son chemin indiqué, relatif à la racine du projet courant,
+puis lancer `pytest`, `ruff check .` et `mypy .` localement pour confirmer.
+Si `NON APPROUVÉ` : ne rien écrire dans le projet ; présenter la meilleure version,
+les problèmes restants et la raison de l'arrêt à l'humain.
+
 **Règle absolue** : une version `NON APPROUVÉ` n'est jamais présentée comme approuvée.
-La fusion du code reste une décision humaine.
+La fusion/merge du code reste une décision humaine — jamais de fusion automatique.
 
 ## Mode local (sans cloud) — protocole inline
 

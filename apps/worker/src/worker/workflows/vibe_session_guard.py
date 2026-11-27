@@ -17,6 +17,7 @@ from mistralai.workflows.client import get_mistral_client
 
 DEFAULT_BUILDER_MODEL = "mistral-large-latest"
 DEFAULT_CRITIC_MODEL = "mistral-medium-latest"
+DEFAULT_DESIGNER_MODEL = "mistral-medium-latest"
 
 
 class GuardInput(pydantic.BaseModel):
@@ -26,6 +27,8 @@ class GuardInput(pydantic.BaseModel):
     max_iterations: int = pydantic.Field(default=5, ge=1, le=10)
     builder_model: str = DEFAULT_BUILDER_MODEL
     critic_model: str = DEFAULT_CRITIC_MODEL
+    enable_designer: bool = pydantic.Field(default=True, description="Active le rôle Designer dans la boucle (structure visuelle)")
+    designer_model: str = DEFAULT_DESIGNER_MODEL
     human_wait_minutes: int = pydantic.Field(default=0, ge=0, description="0 = attente humaine illimitée")
 
 
@@ -57,6 +60,14 @@ class BuilderOutput(pydantic.BaseModel):
     alternatives: list[str] = []
     risks: list[str] = []
     reponses_feedback: list[str] = []
+
+
+class DesignOutput(pydantic.BaseModel):
+    applicable: bool
+    structure: list[str] = []
+    design_tokens: dict[str, str] = {}
+    rationale: list[str] = []
+    risks: list[str] = []
 
 
 class Problem(pydantic.BaseModel):
@@ -180,7 +191,18 @@ CRITIC_SYSTEM = (
     "et tranche les contestations (statut_retour_precedent). Liste toujours les 3 principaux risques restants. "
     "Verdict : APPROVED si les 3 notes >= 8, moyenne >= 8.5, zéro bloquant, zéro majeur ouvert, tous les tests "
     "verts ; NEEDS_IMPROVEMENT pour tout le reste corrigeable ; REJECTED si mauvaise compréhension ou violation "
-    "grave. JSON strict."
+    "grave. Tu vois aussi la proposition design du Designer : ajoute un contrôle bloquant si la structure visuelle "
+    "est incohérente avec le code produit ou viole la charte/conventions design du contexte. JSON strict."
+)
+
+DESIGNER_SYSTEM = (
+    "Tu es le Designer, troisième rôle du workflow dual-agent. Tu proposes UNIQUEMENT la structure visuelle de "
+    "la proposition : layouts, sections/écrans, composants, hiérarchie de l'information, tokens design (couleurs, "
+    "typo) si la charte du contexte en définit. Tu n'écris AUCUNE ligne de code. Si la tâche n'a aucune composante "
+    "visuelle/UI, réponds applicable=false avec la raison. Chaque décision s'appuie sur un élément vérifiable du "
+    "contexte (charte, conventions, règles non négociables), du cadrage, du plan et de la sortie du Builder. "
+    "JSON strict : applicable (bool), structure (liste ordonnée d'éléments visuels), design_tokens (objet "
+    "chemin -> valeur, optionnel), rationale (décisions + raisons), risks (risques design restants)."
 )
 
 
@@ -257,6 +279,7 @@ async def builder_iteration(
     definition_of_done: str,
     framing_json: str,
     plan_json: str,
+    design_json: str,
     history_json: str,
     prev_code_json: str,
     diff_prev: str,
@@ -267,11 +290,33 @@ async def builder_iteration(
     user = (
         f"ITÉRATION {iteration}\n\nTÂCHE:\n{task}\n\nCONTEXTE (règles non négociables incluses):\n{context}\n\n"
         f"DÉFINITION DE TERMINÉ:\n{definition_of_done}\n\nCADRAGE VALIDÉ:\n{framing_json}\n\n"
-        f"PLAN VALIDÉ:\n{plan_json}\n\nHISTORIQUE COMPLET DES RETOURS DU CRITIC (toutes les itérations):\n"
+        f"PLAN VALIDÉ:\n{plan_json}\n\nSTRUCTURE VISUELLE DU DESIGNER (à implémenter si applicable):\n"
+        f"{design_json or '(aucune — première itération)'}\n\n"
+        f"HISTORIQUE COMPLET DES RETOURS DU CRITIC (toutes les itérations):\n"
         f"{history_json or '[]'}\n\nCODE DE LA VERSION PRÉCÉDENTE:\n{prev_code_json or '{}'}\n\n"
         f"DIFF version précédente -> version courante (vide si itération 1):\n{diff_prev or '(aucun)'}"
     )
     return await _ask_json(client, model, BUILDER_SYSTEM, user, BuilderOutput)
+
+
+@workflows.activity(start_to_close_timeout=timedelta(minutes=10), retry_policy_max_attempts=3)
+async def designer_proposal(
+    task: str,
+    context: str,
+    definition_of_done: str,
+    framing_json: str,
+    plan_json: str,
+    builder_json: str,
+    iteration: int,
+    model: str,
+    client=Depends(get_mistral_client),
+) -> DesignOutput:
+    user = (
+        f"ITÉRATION {iteration}\n\nTÂCHE:\n{task}\n\nCONTEXTE (charte/conventions incluses):\n{context}\n\n"
+        f"DÉFINITION DE TERMINÉ:\n{definition_of_done}\n\nCADRAGE VALIDÉ:\n{framing_json}\n\nPLAN VALIDÉ:\n"
+        f"{plan_json}\n\nSORTIE DU BUILDER (code produit à habiller visuellement):\n{builder_json}"
+    )
+    return await _ask_json(client, model, DESIGNER_SYSTEM, user, DesignOutput)
 
 
 SECRET_PATTERNS = [
@@ -340,6 +385,7 @@ async def run_checks(code: dict[str, str], tests: dict[str, str]) -> dict:
 async def critic_iteration(
     builder_json: str,
     checks_json: str,
+    design_json: str,
     task: str,
     context: str,
     definition_of_done: str,
@@ -350,7 +396,8 @@ async def critic_iteration(
 ) -> CriticOutput:
     user = (
         f"ITÉRATION {iteration}\n\nTÂCHE:\n{task}\n\nCONTEXTE:\n{context}\n\nDÉFINITION DE TERMINÉ:\n"
-        f"{definition_of_done}\n\nSORTIE JSON DU BUILDER:\n{builder_json}\n\nRÉSULTATS BRUTS DES OUTILS "
+        f"{definition_of_done}\n\nSORTIE JSON DU BUILDER:\n{builder_json}\n\nPROPOSITION DESIGN DU DESIGNER:\n"
+        f"{design_json or '(non applicable)'}\n\nRÉSULTATS BRUTS DES OUTILS "
         f"(pytest/ruff/mypy/secrets):\n{checks_json}\n\nHISTORIQUE DES RETOURS PRÉCÉDENTS:\n"
         f"{history_json or '[]'}"
     )
@@ -375,9 +422,10 @@ def _code_diff(prev: dict[str, str], curr: dict[str, str]) -> str:
     name="vibe-session-guard",
     workflow_display_name="Vibe session guard (Builder/Critic)",
     workflow_description=(
-        "Encadre une session de vibe coding : cadrage validé par un Critic, plan sans code, puis boucle "
-        "Builder -> vérifications automatiques (pytest/ruff/mypy/secrets) -> Critic adversarial, max_iterations "
-        "itérations. Toute question bloquante ou stagnation arrête le workflow et pose la question à l'humain. "
+        "Encadre une session de vibe coding avec 3 rôles : cadrage validé par un Critic, plan sans code, puis "
+        "boucle Builder (code) -> Designer (structure visuelle, si applicable) -> vérifications automatiques "
+        "(pytest/ruff/mypy/secrets) -> Critic adversarial qui valide code + design, max_iterations itérations. "
+        "Toute question bloquante ou stagnation arrête le workflow et pose la question à l'humain. "
         "La fusion du code reste une décision humaine."
     ),
     execution_timeout=timedelta(hours=3),
@@ -464,12 +512,14 @@ class VibeSessionGuardWorkflow(workflows.InteractiveWorkflow):
                 "raison_arret": "cadrage ou plan non validé par le Critic après 2 tentatives",
                 "iterations": [],
                 "version_finale": None,
+                "design_finale": None,
                 "merge": "décision humaine — aucune fusion automatique",
             }
         framing, plan = framed
 
         prev_code: dict[str, str] = {}
-        best: tuple[float, BuilderOutput, CriticOutput] | None = None
+        prev_design_json = ""
+        best: tuple[float, BuilderOutput, CriticOutput, DesignOutput | None] | None = None
         prev_avg: float | None = None
         stall = 0
         regressions = 0
@@ -485,16 +535,31 @@ class VibeSessionGuardWorkflow(workflows.InteractiveWorkflow):
                 input.definition_of_done,
                 framing.model_dump_json(),
                 plan.model_dump_json(),
+                prev_design_json,
                 json.dumps(self.history),
                 json.dumps(prev_code),
                 diff_prev,
                 iteration,
                 input.builder_model,
             )
+            design: DesignOutput | None = None
+            if input.enable_designer:
+                design = await designer_proposal(
+                    input.task,
+                    input.context,
+                    input.definition_of_done,
+                    framing.model_dump_json(),
+                    plan.model_dump_json(),
+                    builder_out.model_dump_json(),
+                    iteration,
+                    input.designer_model,
+                )
+            design_json = design.model_dump_json() if design else ""
             checks = await run_checks(builder_out.code, builder_out.tests)
             critic = await critic_iteration(
                 builder_out.model_dump_json(),
                 json.dumps(checks),
+                design_json,
                 input.task,
                 input.context,
                 input.definition_of_done,
@@ -514,11 +579,12 @@ class VibeSessionGuardWorkflow(workflows.InteractiveWorkflow):
                     "problemes": [p.model_dump() for p in critic.problemes],
                     "statut_retour_precedent": critic.statut_retour_precedent,
                     "checks_ok": checks.get("ok"),
+                    "design": design.model_dump() if design else None,
                     "diff_vs_precedent": diff_prev if iteration > 1 else None,
                 }
             )
             if best is None or avg > best[0]:
-                best = (avg, builder_out, critic)
+                best = (avg, builder_out, critic, design)
 
             if prev_avg is not None:
                 if avg < prev_avg - 1e-9:
@@ -564,14 +630,18 @@ class VibeSessionGuardWorkflow(workflows.InteractiveWorkflow):
                 raison = "stagnation détectée (progression < 0,1 pt sur 2 itérations consécutives ou régression répétée) — retour à l'humain"
                 break
             prev_code = dict(builder_out.code)
+            prev_design_json = design_json
             diff_prev = _code_diff(prev_code, builder_out.code)
 
         version = best[1] if best else None
+        design_finale = best[3].model_dump() if best and best[3] else None
         return {
             "statut_final": statut,
             "raison_arret": raison,
             "iterations": self.history,
             "version_finale": version.model_dump() if version else None,
+            "design_finale": design_finale,
+            "enable_designer": input.enable_designer,
             "risques_restants": best[2].risques_restants if best else [],
             "merge": "décision humaine — une version non approuvée n'est jamais présentée comme approuvée",
         }
