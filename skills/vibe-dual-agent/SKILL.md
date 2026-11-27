@@ -49,7 +49,10 @@ Résultat attendu dans `result.result` :
 - `iterations` : historique par itération (notes /10, verdict, problèmes, contrôles
   bloquants, diff, résultats des vérifications pytest/ruff/mypy/secrets)
 - `version_finale` : code, tests, choix, alternatives, risques, reponses_feedback
-- `design_finale` : structure visuelle proposée par le Designer (si applicable)
+- `design_finale` : proposition design complète du Designer (si applicable) :
+  direction retenue, 2-3 alternatives explorées avec avantages/inconvénients,
+  structure ordonnée, tokens concrets (hex, tailles), comportements (états
+  vide/erreur, responsive), accessibilité WCAG AA concrète, rationale, risques
 - `risques_restants`
 
 ### Intégrer dans le projet tout de suite
