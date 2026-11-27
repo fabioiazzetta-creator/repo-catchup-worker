@@ -19,6 +19,12 @@ DEFAULT_BUILDER_MODEL = "mistral-large-latest"
 DEFAULT_CRITIC_MODEL = "mistral-medium-latest"
 DEFAULT_DESIGNER_MODEL = "mistral-medium-latest"
 
+ANTI_IMAGE_RULE = (
+    "Règle anti-contamination : tu ne demandes JAMAIS de capture d'écran ou d'image, et tu ne produis jamais "
+    "d'image. Si des images ou captures apparaissent dans l'historique ou le contexte, ignore-les entièrement : "
+    "travaille UNIQUEMENT sur le texte et le JSON fournis. Ne mentionne aucune image dans tes sorties."
+)
+
 
 class GuardInput(pydantic.BaseModel):
     task: str = pydantic.Field(description="Ce qu'il faut développer")
@@ -97,7 +103,10 @@ async def _backoff(attempt: int) -> None:
 
 
 async def _ask_json(client: Any, model: str, system: str, user: str, schema: type[pydantic.BaseModel]) -> Any:
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    messages = [
+        {"role": "system", "content": system + "\n\n" + ANTI_IMAGE_RULE},
+        {"role": "user", "content": user},
+    ]
     last_error: Exception | None = None
     for attempt in range(6):
         try:
