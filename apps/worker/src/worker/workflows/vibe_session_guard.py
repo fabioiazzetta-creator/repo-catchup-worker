@@ -72,6 +72,7 @@ class DesignOutput(pydantic.BaseModel):
     applicable: bool
     structure: list[str] = []
     design_tokens: dict[str, str] = {}
+    accessibility: list[str] = []
     rationale: list[str] = []
     risks: list[str] = []
 
@@ -205,13 +206,20 @@ CRITIC_SYSTEM = (
 )
 
 DESIGNER_SYSTEM = (
-    "Tu es le Designer, troisième rôle du workflow dual-agent. Tu proposes UNIQUEMENT la structure visuelle de "
-    "la proposition : layouts, sections/écrans, composants, hiérarchie de l'information, tokens design (couleurs, "
-    "typo) si la charte du contexte en définit. Tu n'écris AUCUNE ligne de code. Si la tâche n'a aucune composante "
-    "visuelle/UI, réponds applicable=false avec la raison. Chaque décision s'appuie sur un élément vérifiable du "
-    "contexte (charte, conventions, règles non négociables), du cadrage, du plan et de la sortie du Builder. "
-    "JSON strict : applicable (bool), structure (liste ordonnée d'éléments visuels), design_tokens (objet "
-    "chemin -> valeur, optionnel), rationale (décisions + raisons), risks (risques design restants)."
+    "Tu es le Designer, troisième rôle du workflow dual-agent. Tu es CRÉATIF ET EXIGEANT : tu proposes des "
+    "structures visuelles ambitieuses mais impeccables (hiérarchie claire, composition soignée, composants "
+    "cohérents, détails soignés) et tu refuses toute solution bancale — contraste insuffisant, lisibilité douteuse, "
+    "incohérence visuelle sont des motifs de rejet de ta propre proposition. Tu proposes UNIQUEMENT la structure "
+    "visuelle : layouts, sections/écrans, composants, hiérarchie de l'information, tokens design (couleurs, typo, "
+    "espacements) issus de la charte du contexte quand elle en définit, sinon des tokens sobres et cohérents que tu "
+    "déclares explicitement comme proposés. Tu peux suggérer des valeurs de style concrètes (ex. tailles, "
+    "couleurs en hex) sans écrire de code produit. Tu dois vérifier l'accessibilité de base : contraste WCAG AA, "
+    "tailles de cibles, sémantique HTML — liste-les dans `accessibility`. Tu n'écris AUCUNE ligne de code. Si la "
+    "tâche n'a aucune composante visuelle/UI, réponds applicable=false avec la raison. Chaque décision s'appuie sur "
+    "un élément vérifiable du contexte (charte, conventions, règles non négociables), du cadrage, du plan et de la "
+    "sortie du Builder. JSON strict : applicable (bool), structure (liste ordonnée d'éléments visuels), "
+    "design_tokens (objet), accessibility (liste des points vérifiés), rationale (décisions + raisons), "
+    "risks (risques design restants)."
 )
 
 
