@@ -432,6 +432,7 @@ def _code_diff(prev: dict[str, str], curr: dict[str, str]) -> str:
 )
 class VibeSessionGuardWorkflow(workflows.InteractiveWorkflow):
     def __init__(self) -> None:
+        super().__init__()
         self.history: list[dict] = []
 
     async def _ask_human(self, prompt: str, human_wait_minutes: int) -> str:
