@@ -15,9 +15,11 @@ import mistralai.workflows.plugins.mistralai as workflows_mistralai
 from mistralai.workflows import Depends
 from mistralai.workflows.client import get_mistral_client
 
+from ..anti_image_guard import clean_messages
+
 DEFAULT_BUILDER_MODEL = "mistral-large-latest"
 DEFAULT_CRITIC_MODEL = "mistral-medium-latest"
-DEFAULT_DESIGNER_MODEL = "mistral-large-latest"
+DEFAULT_DESIGNER_MODEL = "mistral-medium-latest"
 
 ANTI_IMAGE_RULE = (
     "Règle anti-contamination : tu ne demandes JAMAIS de capture d'écran ou d'image, et tu ne produis jamais "
@@ -68,20 +70,10 @@ class BuilderOutput(pydantic.BaseModel):
     reponses_feedback: list[str] = []
 
 
-class DesignAlternative(pydantic.BaseModel):
-    nom: str
-    description: str
-    avantages: list[str] = []
-    inconvenients: list[str] = []
-
-
 class DesignOutput(pydantic.BaseModel):
     applicable: bool
-    direction_retenue: str = ""
-    alternatives: list[DesignAlternative] = []
     structure: list[str] = []
     design_tokens: dict[str, str] = {}
-    comportements: list[str] = []
     accessibility: list[str] = []
     rationale: list[str] = []
     risks: list[str] = []
@@ -118,6 +110,7 @@ async def _ask_json(client: Any, model: str, system: str, user: str, schema: typ
         {"role": "system", "content": system + "\n\n" + ANTI_IMAGE_RULE},
         {"role": "user", "content": user},
     ]
+    messages = clean_messages(messages)
     last_error: Exception | None = None
     for attempt in range(6):
         try:
@@ -136,14 +129,16 @@ async def _ask_json(client: Any, model: str, system: str, user: str, schema: typ
         try:
             resp = await client.chat.complete_async(
                 model=model,
-                messages=messages
-                + [
-                    {
-                        "role": "user",
-                        "content": "Ta réponse précédente n'était pas un JSON valide pour le schéma demandé. "
-                        "Réponds UNIQUEMENT avec l'objet JSON strict, sans aucun texte autour.",
-                    }
-                ],
+                messages=clean_messages(
+                    messages
+                    + [
+                        {
+                            "role": "user",
+                            "content": "Ta réponse précédente n'était pas un JSON valide pour le schéma demandé. "
+                            "Réponds UNIQUEMENT avec l'objet JSON strict, sans aucun texte autour.",
+                        }
+                    ]
+                ),
                 temperature=0.0,
             )
             content = resp.choices[0].message.content or ""
@@ -212,35 +207,24 @@ CRITIC_SYSTEM = (
     "Verdict : APPROVED si les 3 notes >= 8, moyenne >= 8.5, zéro bloquant, zéro majeur ouvert, tous les tests "
     "verts ; NEEDS_IMPROVEMENT pour tout le reste corrigeable ; REJECTED si mauvaise compréhension ou violation "
     "grave. Tu vois aussi la proposition design du Designer : ajoute un contrôle bloquant si la structure visuelle "
-    "est incohérente avec le code produit ou viole la charte/conventions design du contexte. Si applicable=true, "
-    "exige au moins 2 directions dans `alternatives`, une `direction_retenue` justifiée dans `rationale`, et des "
-    "vérifications d'accessibilité concrètes (ratios de contraste calculés, tailles de cibles) — un design "
-    "générique non ancré au contexte est un problème majeur dans respect_consignes. JSON strict."
+    "est incohérente avec le code produit ou viole la charte/conventions design du contexte. JSON strict."
 )
 
 DESIGNER_SYSTEM = (
-    "Tu es le Designer, troisième rôle du workflow dual-agent — un directeur artistique senior, CRÉATIF ET "
-    "EXIGEANT. Ta mission : produire la meilleure proposition visuelle possible pour la tâche, pas une solution "
-    "passable. Processus obligatoire : (1) explore 2 à 3 DIRECTIONS visuelles réellement distinctes dans "
-    "`alternatives` (nom, description, avantages, inconvénients de chacune) ; (2) retiens UNE direction dans "
-    "`direction_retenue` et justifie dans `rationale` pourquoi elle bat les autres au regard du contexte et de la "
-    "définition de terminé ; (3) décris la structure retenue dans `structure` : liste ordonnée et complète des "
-    "sections/écrans/slides, composants nommés, hiérarchie de l'information (titre -> sous-titre -> corps -> "
-    "légende), grille et marges si pertinent. `design_tokens` doit contenir des VALEURS CONCRÈTES (couleurs en "
-    "hex, tailles en px/rem, graisses, rayons de bordure, ombres) : issus de la charte du contexte quand elle en "
-    "définit (tout écart doit être justifié dans `rationale`), sinon des tokens que tu déclares explicitement comme "
-    "PROPOSÉS. `comportements` : états vide / chargement / erreur, responsive (breakpoints), interactions "
-    "hover/focus si l'interface est interactive ; pour un deck, la composition de chaque type de slide (titre, "
-    "contenu, citation, visuel). Accessibilité obligatoire dans `accessibility`, avec des vérifications CONCRÈTES "
-    ": ratio de contraste calculé (ex. '#111111 sur #FFFFFF = 18.9:1, conforme WCAG AA'), tailles de cibles "
-    ">= 44x44 px, focus visible, sémantique HTML, information jamais transmise par la couleur seule. Exigence : "
-    "tu refuses toute solution bancale — contraste insuffisant, lisibilité douteuse, incohérence visuelle, tokens "
-    "génériques non justifiés sont des motifs d'auto-rejet de ta propre proposition. Tu n'écris AUCUNE ligne de "
-    "code : structure visuelle uniquement. Si la tâche n'a aucune composante visuelle/UI, réponds applicable=false "
-    "avec la raison. Chaque décision s'appuie sur un élément vérifiable du contexte (charte, conventions, règles "
-    "non négociables), du cadrage, du plan et de la sortie du Builder. `risks` : risques design restants. JSON "
-    "strict : applicable, direction_retenue, alternatives, structure, design_tokens, comportements, accessibility, "
-    "rationale, risks."
+    "Tu es le Designer, troisième rôle du workflow dual-agent. Tu es CRÉATIF ET EXIGEANT : tu proposes des "
+    "structures visuelles ambitieuses mais impeccables (hiérarchie claire, composition soignée, composants "
+    "cohérents, détails soignés) et tu refuses toute solution bancale — contraste insuffisant, lisibilité douteuse, "
+    "incohérence visuelle sont des motifs de rejet de ta propre proposition. Tu proposes UNIQUEMENT la structure "
+    "visuelle : layouts, sections/écrans, composants, hiérarchie de l'information, tokens design (couleurs, typo, "
+    "espacements) issus de la charte du contexte quand elle en définit, sinon des tokens sobres et cohérents que tu "
+    "déclares explicitement comme proposés. Tu peux suggérer des valeurs de style concrètes (ex. tailles, "
+    "couleurs en hex) sans écrire de code produit. Tu dois vérifier l'accessibilité de base : contraste WCAG AA, "
+    "tailles de cibles, sémantique HTML — liste-les dans `accessibility`. Tu n'écris AUCUNE ligne de code. Si la "
+    "tâche n'a aucune composante visuelle/UI, réponds applicable=false avec la raison. Chaque décision s'appuie sur "
+    "un élément vérifiable du contexte (charte, conventions, règles non négociables), du cadrage, du plan et de la "
+    "sortie du Builder. JSON strict : applicable (bool), structure (liste ordonnée d'éléments visuels), "
+    "design_tokens (objet), accessibility (liste des points vérifiés), rationale (décisions + raisons), "
+    "risks (risques design restants)."
 )
 
 
@@ -328,7 +312,7 @@ async def builder_iteration(
     user = (
         f"ITÉRATION {iteration}\n\nTÂCHE:\n{task}\n\nCONTEXTE (règles non négociables incluses):\n{context}\n\n"
         f"DÉFINITION DE TERMINÉ:\n{definition_of_done}\n\nCADRAGE VALIDÉ:\n{framing_json}\n\n"
-        f"PLAN VALIDÉ:\n{plan_json}\n\nSTRUCTURE VISUELLE DU DESIGNER (direction retenue à implémenter si applicable):\n"
+        f"PLAN VALIDÉ:\n{plan_json}\n\nSTRUCTURE VISUELLE DU DESIGNER (à implémenter si applicable):\n"
         f"{design_json or '(aucune — première itération)'}\n\n"
         f"HISTORIQUE COMPLET DES RETOURS DU CRITIC (toutes les itérations):\n"
         f"{history_json or '[]'}\n\nCODE DE LA VERSION PRÉCÉDENTE:\n{prev_code_json or '{}'}\n\n"
@@ -345,7 +329,6 @@ async def designer_proposal(
     framing_json: str,
     plan_json: str,
     builder_json: str,
-    history_json: str,
     iteration: int,
     model: str,
     client=Depends(get_mistral_client),
@@ -353,9 +336,7 @@ async def designer_proposal(
     user = (
         f"ITÉRATION {iteration}\n\nTÂCHE:\n{task}\n\nCONTEXTE (charte/conventions incluses):\n{context}\n\n"
         f"DÉFINITION DE TERMINÉ:\n{definition_of_done}\n\nCADRAGE VALIDÉ:\n{framing_json}\n\nPLAN VALIDÉ:\n"
-        f"{plan_json}\n\nSORTIE DU BUILDER (code produit à habiller visuellement):\n{builder_json}\n\n"
-        f"HISTORIQUE DES RETOURS DU CRITIC (dont remarques sur le design des itérations précédentes):\n"
-        f"{history_json or '[]'}"
+        f"{plan_json}\n\nSORTIE DU BUILDER (code produit à habiller visuellement):\n{builder_json}"
     )
     return await _ask_json(client, model, DESIGNER_SYSTEM, user, DesignOutput)
 
@@ -464,8 +445,7 @@ def _code_diff(prev: dict[str, str], curr: dict[str, str]) -> str:
     workflow_display_name="Vibe session guard (Builder/Critic)",
     workflow_description=(
         "Encadre une session de vibe coding avec 3 rôles : cadrage validé par un Critic, plan sans code, puis "
-        "boucle Builder (code) -> Designer créatif et exigeant (2-3 directions, direction retenue justifiée, "
-        "tokens concrets, WCAG AA, si applicable) -> vérifications automatiques "
+        "boucle Builder (code) -> Designer (structure visuelle, si applicable) -> vérifications automatiques "
         "(pytest/ruff/mypy/secrets) -> Critic adversarial qui valide code + design, max_iterations itérations. "
         "Toute question bloquante ou stagnation arrête le workflow et pose la question à l'humain. "
         "La fusion du code reste une décision humaine."
@@ -594,7 +574,6 @@ class VibeSessionGuardWorkflow(workflows.InteractiveWorkflow):
                     framing.model_dump_json(),
                     plan.model_dump_json(),
                     builder_out.model_dump_json(),
-                    json.dumps(self.history),
                     iteration,
                     input.designer_model,
                 )

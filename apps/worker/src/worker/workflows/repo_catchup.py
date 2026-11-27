@@ -13,6 +13,8 @@ from mistralai.workflows.plugins.mistralai.connectors import (
     uses_connectors,
 )
 
+from ..anti_image_guard import clean_messages
+
 github_connector = connector("github_app")
 slack_connector = connector("slack")
 
@@ -130,7 +132,7 @@ async def summarize_prs(
     )
     response = await client.chat.complete_async(
         model=SUMMARY_MODEL,
-        messages=[{"role": "user", "content": prompt}],
+        messages=clean_messages([{"role": "user", "content": prompt}]),
     )
     content = response.choices[0].message.content or ""
     data: dict[str, str] = {}
