@@ -71,6 +71,27 @@ validation Critic, étape 0.5 plan sans code (max 2 tentatives), puis boucle
 Builder -> vérifications (pytest, ruff, mypy, scan de secrets) -> Critic, avec
 l'historique complet des retours transmis au Builder à chaque itération.
 
+## Garde-fou anti-image (erreur 400 code 3051 sur Mistral Large)
+
+Si ton outil appelle directement l'API Mistral (chat completions) et que la
+conversation contient des captures (souvent des SVG rendus de slides), l'API
+rejette le message : `Image content must be a URL (https://) or base64 image
+(png|jpeg|gif|webp)`. L'erreur persiste tant que l'image reste dans
+l'historique renvoyé à chaque appel.
+
+Correctif : `references/anti-image-guard.py` — appeler
+`clean_messages(messages)` (ou `strict=True` pour ne garder que le texte) sur
+les messages à **chaque** appel API :
+
+```python
+from references.anti_image_guard import clean_messages  # adapter le chemin
+messages = clean_messages(messages, strict=True)  # strict si session déjà contaminée
+```
+
+Le workflow cloud `vibe-session-guard` n'est pas concerné : il n'envoie jamais
+d'images et applique une règle anti-image à chaque appel LLM.
+
 ## Fichiers
 
 - `references/dual-agent-protocol.md` : protocole complet (prompt original).
+- `references/anti-image-guard.py` : filtre anti-image pour appels API directs.
