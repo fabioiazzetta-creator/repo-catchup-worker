@@ -50,9 +50,11 @@ Résultat attendu dans `result.result` :
   bloquants, diff, résultats des vérifications pytest/ruff/mypy/secrets)
 - `version_finale` : code, tests, choix, alternatives, risques, reponses_feedback
 - `design_finale` : proposition design complète du Designer (si applicable) :
-  direction retenue, 2-3 alternatives explorées avec avantages/inconvénients,
-  structure ordonnée, tokens concrets (hex, tailles), comportements (états
-  vide/erreur, responsive), accessibilité WCAG AA concrète, rationale, risques
+  direction retenue (démontrée supérieure sur >= 2 critères), 2-3 alternatives
+  explorées avec avantages/inconvénients, structure ordonnée, tokens concrets
+  (hex, tailles), comportements (états vide/erreur, responsive), accessibilité
+  WCAG AA concrète, rationale, auto_critique du Designer sur sa propre
+  proposition, risques
 - `risques_restants`
 
 ### Intégrer dans le projet tout de suite
